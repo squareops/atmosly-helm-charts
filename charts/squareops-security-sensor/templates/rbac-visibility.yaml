@@ -1,0 +1,40 @@
+{{- if .Values.rbacVisibility.enabled }}
+{{- /*
+  Read-only visibility of RBAC for the upstream operator.
+
+  The upstream `operator` ClusterRole has no rbac.authorization.k8s.io rule, so a continuous scan that
+  matches roles or bindings is refused: the operator's log fills with "forbidden" several times a second and
+  it never becomes Ready. This adds a second ClusterRole, aggregated onto nothing and bound to the same
+  ServiceAccount, rather than editing the upstream one — a `helm upgrade` re-renders the upstream role and
+  would drop any patch applied to it.
+*/}}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ .Release.Name }}-rbac-visibility
+  labels:
+    app.kubernetes.io/name: squareops-security-sensor
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["get", "watch", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ .Release.Name }}-rbac-visibility
+  labels:
+    app.kubernetes.io/name: squareops-security-sensor
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ .Release.Name }}-rbac-visibility
+subjects:
+  - kind: ServiceAccount
+    name: operator
+    namespace: {{ index .Values "kubescape-operator" "ksNamespace" }}
+{{- end }}

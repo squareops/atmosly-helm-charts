@@ -1,0 +1,21 @@
+apiVersion: v2
+name: squareops-security-sensor
+description: Continuous Kubernetes security for SquareOps Verity. Installs the open-source Kubescape operator, configured read-only, and streams configuration, RBAC, runtime and image findings to Verity through the SquareOps agent.
+type: application
+version: 0.1.0
+appVersion: "1.42.0"
+home: https://squareops.com
+sources:
+  - https://github.com/squareops/atmosly-helm-charts
+keywords:
+  - security
+  - kubernetes
+  - compliance
+  - runtime
+maintainers:
+  - name: SquareOps
+    url: https://squareops.com
+dependencies:
+  - name: kubescape-operator
+    version: 1.42.0
+    repository: https://kubescape.github.io/helm-charts/

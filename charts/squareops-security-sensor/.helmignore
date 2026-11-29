@@ -1,0 +1,26 @@
+# Patterns to ignore when building packages.
+# This supports shell glob matching, relative path matching, and
+# negation (prefixed with !). Only one pattern per line.
+.DS_Store
+# Common VCS dirs
+.git/
+.gitignore
+.bzr/
+.bzrignore
+.hg/
+.hgignore
+.svn/
+# Common backup files
+*.swp
+*.bak
+*.tmp
+*~
+# Various IDEs
+.project
+.idea/
+*.tmproj
+.vscode/
+# NOTE: charts/ and *.tgz are deliberately NOT ignored. This is a wrapper chart:
+# charts/kubescape-operator-*.tgz IS the sensor, and ignoring it makes helm load
+# the chart with no dependency at all -- it lints with only a warning and then
+# renders nothing.

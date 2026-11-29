@@ -1,0 +1,124 @@
+# squareops-security-sensor — SquareOps Verity continuous Kubernetes security.
+#
+# Everything under `kubescape-operator:` is passed to the upstream chart. The values here are the ones
+# measured in Phase 0 (PR-50, 28 Nov 2026); each non-obvious one carries the reason, because the upstream
+# defaults do not work for us.
+
+# Where runtime alerts are sent is set under kubescape-operator.nodeAgent.config.extra.exporters below.
+# It is NOT repeated here: Helm does not template values.yaml, so a second copy could only drift out of
+# step with the one the sensor actually reads.
+
+# Read-only access to RBAC. The upstream operator's ClusterRole has no rbac.authorization.k8s.io entry at
+# all, so without this the operator cannot watch roles and bindings: its log floods with "forbidden" and it
+# never becomes Ready. With it, 21 RBAC controls are evaluated live, including the privilege-escalation
+# family (C-0185 cluster-admin use, C-0035 administrative roles, C-0191 bind/impersonate/escalate).
+# Turning this off is supported, and loses live RBAC findings.
+rbacVisibility:
+  enabled: true
+
+kubescape-operator:
+  # Set by the install command; Verity matches results to the cluster by this name.
+  clusterName: ""
+
+  ksNamespace: squareops-security
+
+  # The upstream default is a literal list starting with "kubescape" and does NOT follow ksNamespace, so our
+  # own namespace has to be named here or the sensor scans itself.
+  excludeNamespaces: "squareops-security,kube-system,kube-public,kube-node-lease,kubeconfig,gmp-system,gmp-public"
+
+  # No ARMO cloud account: account, accessKey and server stay unset, so the synchronizer is never deployed
+  # and the sensor has no outbound connection of its own.
+
+  capabilities:
+    configurationScan: enable
+    continuousScan: enable
+    nodeScan: enable
+
+    vulnerabilityScan: enable
+    nodeSbomGeneration: enable
+    relevancy: enable            # scores CVEs by whether the package is actually loaded at runtime
+    scanEmbeddedSBOMs: disable
+    vexGeneration: disable
+
+    runtimeObservability: enable
+    runtimeDetection: enable
+    httpDetection: enable
+    malwareDetection: disable
+    networkPolicyService: disable
+    networkEventsStreaming: disable
+    seccompProfileService: disable
+    nodeProfileService: disable
+
+    # Off (DECIDE 4): with it on, its alerts reach only the operator's stdout and never our receiver, so it
+    # costs rules and buys nothing. Loses detection of kubectl exec and port-forward at the API server.
+    admissionController: disable
+    autoUpgrading: disable
+    prometheusExporter: disable
+
+  # Upstream default is false. Without it there is no default Rules object and no RuntimeRuleAlertBinding,
+  # so runtime detection has nothing to evaluate and never fires.
+  alertCRD:
+    installDefault: true
+    scopeClustered: true
+
+  global:
+    # The sensor does not read Secrets cluster-wide. Costs two controls, which then report
+    # subStatus: incompleteCoverage — Verity must not treat those as a clean pass.
+    enableClusterWideSecretAccess: false
+
+  # An empty `namespaces` list means every namespace; excludeNamespaces above is applied on top.
+  continuousScanning:
+    matchingRules:
+      match:
+        - apiGroups: ["apps"]
+          apiVersions: ["v1"]
+          resources: ["deployments", "statefulsets", "daemonsets"]
+        - apiGroups: ["batch"]
+          apiVersions: ["v1"]
+          resources: ["cronjobs", "jobs"]
+        - apiGroups: [""]
+          apiVersions: ["v1"]
+          resources: ["pods"]
+        # Needs rbacVisibility.enabled above.
+        - apiGroups: ["rbac.authorization.k8s.io"]
+          apiVersions: ["v1"]
+          resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+      namespaces: []
+
+  # The upstream chart has no switch for the sensor's own full scan (kubescapeScheduler follows
+  # configurationScan, which the continuous scan needs). One full scan a day is what refreshes the
+  # cluster-level controls that the continuous watcher cannot see, so it is kept, at 01:00.
+  kubescapeScheduler:
+    scanSchedule: "0 1 * * *"
+
+  kubevulnScheduler:
+    scanSchedule: "0 0 * * *"
+
+  nodeAgent:
+    config:
+      # Upstream defaults. learningPeriod is only the delay before the first profile is saved; a profile
+      # stays "partial" until maxLearningPeriod passes. Shortening them does not help and was measured.
+      learningPeriod: 2m
+      maxLearningPeriod: 24h
+      stdoutExporter: true
+      # The chart renders httpExporterConfig only when the synchronizer is enabled, which it is not here,
+      # so the exporter has to be supplied through `extra`, which is written last into the node agent's
+      # config.json and wins.
+      extra:
+        exporters:
+          # The SquareOps agent's security receiver, in the customer's own cluster. The sensor itself
+          # never talks to anything outside the cluster; the agent is what reports outward.
+          httpExporterConfig:
+            url: http://squareops-agent-security.squareops-agent.svc:8090/v1/runtimealerts
+            tokenFile: /var/run/secrets/kubescape.io/api-token/token
+            maxAlertsPerMinute: 60
+            method: POST
+          alertManagerExporterUrls: []
+          stdoutExporter: true
+          syslogExporterURL: ""
+
+  # The storage component claims a PVC. On a cluster with no working dynamic provisioner the claim never
+  # binds, storage stays Pending and every node agent crash-loops waiting for it. The switch is
+  # configurations.persistence — capabilities.persistence is silently ignored.
+  configurations:
+    persistence: enable

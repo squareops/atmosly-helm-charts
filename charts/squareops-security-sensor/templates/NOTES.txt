@@ -1,0 +1,28 @@
+SquareOps security sensor installed in namespace {{ index .Values "kubescape-operator" "ksNamespace" }}.
+
+Cluster name reported to Verity: {{ index .Values "kubescape-operator" "clusterName" | default "(not set - pass --set kubescape-operator.clusterName=<name>)" }}
+
+The sensor takes 7 to 8 minutes to come up on first install: it pulls six images and downloads the
+vulnerability database (about 5 minutes) before the first scan runs.
+
+Watch it come up:
+  kubectl get pods -n {{ index .Values "kubescape-operator" "ksNamespace" }} -w
+
+All six pods should reach Running 1/1. If `storage` stays Pending, this cluster has no working dynamic
+volume provisioner: either fix the default StorageClass, or install with
+  --set kubescape-operator.configurations.persistence=disable
+(results are then kept in memory and lost on a restart).
+
+What you will see in Verity, and when:
+  - configuration and RBAC findings   about 15 seconds after a change (RBAC up to 2 minutes)
+  - runtime alerts                    under a second
+  - image vulnerabilities             about 2 to 3 minutes after a workload starts
+
+Note: workloads already running when this sensor was installed are not image-scanned until they next
+restart. The sensor can only build a complete profile for a container whose start it saw.
+
+{{- if not .Values.rbacVisibility.enabled }}
+
+WARNING: rbacVisibility is disabled, so roles and bindings are not watched. Verity will not show live
+RBAC findings (cluster-admin misuse, impersonation, secret access) for this cluster.
+{{- end }}
